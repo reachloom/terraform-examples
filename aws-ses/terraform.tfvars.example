@@ -1,0 +1,10 @@
+aws_region            = "eu-central-1"
+zone_name             = "example.com"
+mailbox_address       = "hello@example.com"
+forward_to            = "you@your-inbox.com"
+reachloom_webhook_url = "https://my.reachloom.app/api/inbound/..."
+smtp_user_name        = "your-ses-smtp-user"
+
+# configuration_set_name = "your-existing-set"
+
+# Set the secret in your shell instead: export TF_VAR_reachloom_secret='whsec_...'
