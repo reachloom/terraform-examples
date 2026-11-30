@@ -22,6 +22,7 @@ Reachloom helps you find pages that fit your product, write to the people behind
 | Example | Sending | Replies | Delivery notifications |
 | --- | --- | --- | --- |
 | [**aws-ses**](aws-ses/) | Amazon SES (SMTP) | Cloudflare Email Routing and an Email Worker | SES → SNS → Lambda |
+| [**cloudflare-forwarding**](cloudflare-forwarding/) | Any SMTP service | Cloudflare Email Routing to your Reachloom forwarding address | Not included |
 
 ## How `aws-ses` works
 

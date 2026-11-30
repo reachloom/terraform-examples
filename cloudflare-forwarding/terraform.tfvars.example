@@ -1,0 +1,4 @@
+zone_name       = "example.com"
+mailbox_address = "hello@example.com"
+
+# Set the forwarding address in your shell instead: export TF_VAR_reachloom_address='in-...@reachloom.app'
