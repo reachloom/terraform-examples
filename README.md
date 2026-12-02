@@ -58,6 +58,7 @@ Read the [example's README](aws-ses/README.md) first. It lists what you need, an
 - [Set up Amazon SES](https://docs.reachloom.app/publishing/amazon-ses/)
 - [Set up Cloudflare Email Routing](https://docs.reachloom.app/publishing/cloudflare-email-routing/)
 - [Incoming webhooks](https://docs.reachloom.app/publishing/incoming-webhooks/)
+- [Agent skills for Reachloom](https://github.com/reachloom/agent-skills): once your email works, let your AI agent set up the workspace and campaign brief
 
 ## Found a problem?
 
