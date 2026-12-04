@@ -1,10 +1,10 @@
-aws_region            = "eu-central-1"
-zone_name             = "example.com"
-mailbox_address       = "hello@example.com"
-forward_to            = "you@your-inbox.com"
+aws_region            = "eu-west-1"
+mailbox_address       = "hello@mail.example.com"
 reachloom_webhook_url = "https://my.reachloom.app/api/inbound/..."
 smtp_user_name        = "your-ses-smtp-user"
 
+# route53_zone_id        = "Z0123456789ABC" # creates the MX record
+# rule_set_name          = "your-active-rule-set"
 # configuration_set_name = "your-existing-set"
 
 # Set the secret in your shell instead: export TF_VAR_reachloom_secret='whsec_...'

@@ -5,23 +5,31 @@ variable "name" {
 }
 
 variable "aws_region" {
-  description = "Region of your SES identity"
-  type        = string
-}
-
-variable "zone_name" {
-  description = "Cloudflare zone of your domain, for example example.com"
+  description = "Region of your SES identity. SES must be able to receive email there."
   type        = string
 }
 
 variable "mailbox_address" {
-  description = "Address Reachloom sends from, for example hello@example.com"
+  description = "Address Reachloom sends from, for example hello@mail.example.com. SES receives all mail for the domain of this address."
   type        = string
 }
 
-variable "forward_to" {
-  description = "Inbox that gets a copy of every email to mailbox_address. Must be a verified Email Routing destination."
+variable "route53_zone_id" {
+  description = "Route 53 zone of the domain, to create the MX record. Empty means you add the record yourself."
   type        = string
+  default     = ""
+}
+
+variable "rule_set_name" {
+  description = "Your active SES receipt rule set, to add the rule to. Empty creates a set and makes it active, which turns off any other set in the region."
+  type        = string
+  default     = ""
+}
+
+variable "mail_retention_days" {
+  description = "Days a received email stays in the bucket"
+  type        = number
+  default     = 14
 }
 
 variable "reachloom_webhook_url" {

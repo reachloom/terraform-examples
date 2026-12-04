@@ -7,7 +7,7 @@ Forwards the replies of one address on your domain to your mailbox's [Reachloom 
 
 There is no Worker, no webhook and no signing secret. Use it when your domain is on Cloudflare and you have no inbox for the address.
 
-If you want a copy of every email in another inbox too, use an Email Worker instead, as in [aws-ses](../aws-ses/).
+If you want a copy of every email in another inbox too, use an Email Worker instead, as in [aws-ses-cloudflare](../aws-ses-cloudflare/).
 
 ## Before you start
 

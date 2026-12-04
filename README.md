@@ -21,10 +21,24 @@ Reachloom helps you find pages that fit your product, write to the people behind
 
 | Example | Sending | Replies | Delivery notifications |
 | --- | --- | --- | --- |
-| [**aws-ses**](aws-ses/) | Amazon SES (SMTP) | Cloudflare Email Routing and an Email Worker | SES → SNS → Lambda |
+| [**aws-ses**](aws-ses/) | Amazon SES (SMTP) | SES email receiving → S3 → Lambda | SES → SNS → Lambda |
+| [**aws-ses-cloudflare**](aws-ses-cloudflare/) | Amazon SES (SMTP) | Cloudflare Email Routing and an Email Worker | SES → SNS → Lambda |
 | [**cloudflare-forwarding**](cloudflare-forwarding/) | Any SMTP service | Cloudflare Email Routing to your Reachloom forwarding address | Not included |
 
 ## How `aws-ses` works
+
+```mermaid
+flowchart LR
+  R[Reachloom] -- SMTP --> SES[Amazon SES]
+  SES --> P((Recipient))
+  SES -- delivery events --> SNS[SNS] --> L[Lambda]
+  P -- reply --> IN[SES receiving] --> S3[S3] --> L
+  L -- signed webhook --> R
+```
+
+Everything runs in AWS. The MX record of your mail domain points to SES, so use a subdomain if the domain already has mailboxes.
+
+## How `aws-ses-cloudflare` works
 
 ```mermaid
 flowchart LR
@@ -48,7 +62,7 @@ terraform init
 terraform apply
 ```
 
-Read the [example's README](aws-ses/README.md) first. It lists what you need, and the steps before and after `apply`.
+For another example, change the folder. Read the [example's README](aws-ses/README.md) first. It lists what you need, and the steps before and after `apply`.
 
 > [!NOTE]
 > These are examples. Read the plan before you apply it. The resources run in your own AWS and Cloudflare accounts, and their costs are yours.

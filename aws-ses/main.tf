@@ -1,16 +1,132 @@
-# Reachloom incoming webhook for Amazon SES, with Cloudflare Email Routing for replies.
+# Reachloom incoming webhook for Amazon SES. Everything runs in your AWS account.
 #
-# Delivery notifications: SES configuration set -> SNS -> Lambda -> Reachloom.
-# Replies: Cloudflare Email Routing -> Email Worker -> Reachloom (and your inbox).
+# Replies: SES receipt rule -> S3 -> Lambda -> Reachloom.
+# Delivery notifications: SES configuration set -> SNS -> the same Lambda -> Reachloom.
+
+data "aws_caller_identity" "current" {}
 
 locals {
   configuration_set_name = var.configuration_set_name != "" ? var.configuration_set_name : aws_sesv2_configuration_set.reachloom[0].configuration_set_name
+
+  account_id       = data.aws_caller_identity.current.account_id
+  mail_domain      = split("@", var.mailbox_address)[1]
+  rule_set_name    = var.rule_set_name != "" ? var.rule_set_name : aws_ses_receipt_rule_set.reachloom[0].rule_set_name
+  receipt_rule     = "${var.name}-inbound"
+  receipt_rule_arn = "arn:aws:ses:${var.aws_region}:${local.account_id}:receipt-rule-set/${local.rule_set_name}:receipt-rule/${local.receipt_rule}"
 }
 
-data "cloudflare_zone" "this" {
-  filter = {
-    name = var.zone_name
+#############################################
+# Replies
+#############################################
+
+resource "aws_s3_bucket" "mail" {
+  bucket = "${var.name}-mail-${local.account_id}-${var.aws_region}"
+}
+
+resource "aws_s3_bucket_public_access_block" "mail" {
+  bucket                  = aws_s3_bucket.mail.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "mail" {
+  bucket = aws_s3_bucket.mail.id
+
+  rule {
+    id     = "delete-old-mail"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = var.mail_retention_days
+    }
   }
+}
+
+# Only the receipt rule below may write here.
+resource "aws_s3_bucket_policy" "mail" {
+  bucket = aws_s3_bucket.mail.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ses.amazonaws.com" }
+      Action    = "s3:PutObject"
+      Resource  = "${aws_s3_bucket.mail.arn}/*"
+      Condition = {
+        StringEquals = {
+          "AWS:SourceAccount" = local.account_id
+          "AWS:SourceArn"     = local.receipt_rule_arn
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_lambda_permission" "mail" {
+  statement_id   = "AllowS3Invoke"
+  action         = "lambda:InvokeFunction"
+  function_name  = aws_lambda_function.reachloom.function_name
+  principal      = "s3.amazonaws.com"
+  source_arn     = aws_s3_bucket.mail.arn
+  source_account = local.account_id
+}
+
+resource "aws_s3_bucket_notification" "mail" {
+  bucket = aws_s3_bucket.mail.id
+
+  lambda_function {
+    lambda_function_arn = aws_lambda_function.reachloom.arn
+    events              = ["s3:ObjectCreated:*"]
+  }
+
+  depends_on = [aws_lambda_permission.mail]
+}
+
+# SES has one active rule set per region. These two are only created when you do not have one yet.
+resource "aws_ses_receipt_rule_set" "reachloom" {
+  count         = var.rule_set_name == "" ? 1 : 0
+  rule_set_name = var.name
+}
+
+resource "aws_ses_active_receipt_rule_set" "reachloom" {
+  count         = var.rule_set_name == "" ? 1 : 0
+  rule_set_name = aws_ses_receipt_rule_set.reachloom[0].rule_set_name
+
+  depends_on = [aws_ses_receipt_rule.reachloom]
+}
+
+resource "aws_ses_receipt_rule" "reachloom" {
+  name          = local.receipt_rule
+  rule_set_name = local.rule_set_name
+  recipients    = [var.mailbox_address]
+  enabled       = true
+  scan_enabled  = true
+
+  s3_action {
+    bucket_name = aws_s3_bucket.mail.id
+    position    = 1
+  }
+
+  # SES writes a test object when the rule is made, so the bucket must be ready first.
+  depends_on = [aws_s3_bucket_policy.mail, aws_s3_bucket_notification.mail]
+}
+
+# Optional: the MX record, when the domain is in Route 53.
+resource "aws_route53_record" "mx" {
+  count   = var.route53_zone_id != "" ? 1 : 0
+  zone_id = var.route53_zone_id
+  name    = local.mail_domain
+  type    = "MX"
+  ttl     = 300
+  records = ["10 inbound-smtp.${var.aws_region}.amazonaws.com"]
+
+  # Mail starts to arrive with this record, so everything else comes first.
+  depends_on = [aws_ses_receipt_rule.reachloom, aws_ses_active_receipt_rule_set.reachloom]
 }
 
 #############################################
@@ -56,7 +172,7 @@ resource "aws_sns_topic_subscription" "reachloom" {
   }) : null
 }
 
-# Events Reachloom did not accept after the Lambda retries.
+# Mail and events Reachloom did not accept after the Lambda retries.
 resource "aws_sqs_queue" "reachloom_dlq" {
   name                      = "${var.name}-dlq"
   message_retention_seconds = 1209600 # 14 days
@@ -93,6 +209,11 @@ resource "aws_iam_role_policy" "reachloom" {
         Action   = "sqs:SendMessage"
         Resource = aws_sqs_queue.reachloom_dlq.arn
       },
+      {
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.mail.arn}/*"
+      },
     ]
   })
 }
@@ -116,7 +237,8 @@ resource "aws_lambda_function" "reachloom" {
   handler          = "aws-ses-lambda.handler"
   filename         = data.archive_file.reachloom.output_path
   source_code_hash = data.archive_file.reachloom.output_base64sha256
-  timeout          = 30
+  timeout          = 60
+  memory_size      = 256
 
   dead_letter_config {
     target_arn = aws_sqs_queue.reachloom_dlq.arn
@@ -138,44 +260,4 @@ resource "aws_lambda_permission" "reachloom" {
   function_name = aws_lambda_function.reachloom.function_name
   principal     = "sns.amazonaws.com"
   source_arn    = aws_sns_topic.reachloom.arn
-}
-
-#############################################
-# Replies
-#############################################
-
-resource "cloudflare_workers_script" "reachloom" {
-  account_id         = data.cloudflare_zone.this.account.id
-  script_name        = "${var.name}-email"
-  content            = file("${path.module}/email-worker.js")
-  main_module        = "email-worker.js"
-  compatibility_date = "2026-11-01"
-
-  bindings = [
-    { name = "REACHLOOM_WEBHOOK_URL", type = "secret_text", text = var.reachloom_webhook_url },
-    { name = "REACHLOOM_SECRET", type = "secret_text", text = var.reachloom_secret },
-    { name = "FORWARD_TO", type = "plain_text", text = var.forward_to },
-  ]
-
-  observability = {
-    enabled = true
-  }
-}
-
-resource "cloudflare_email_routing_rule" "reachloom" {
-  zone_id  = data.cloudflare_zone.this.zone_id
-  name     = var.mailbox_address
-  enabled  = true
-  priority = 0
-
-  matchers = [{
-    type  = "literal"
-    field = "to"
-    value = var.mailbox_address
-  }]
-
-  actions = [{
-    type  = "worker"
-    value = [cloudflare_workers_script.reachloom.script_name]
-  }]
 }

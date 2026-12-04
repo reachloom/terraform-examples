@@ -1,19 +1,20 @@
-# Amazon SES with Cloudflare Email Routing
+# Amazon SES
 
-Connects a mailbox that sends with Amazon SES to the Reachloom [incoming webhook](https://docs.reachloom.app/publishing/incoming-webhooks):
+Connects a mailbox that sends and receives with Amazon SES to the Reachloom [incoming webhook](https://docs.reachloom.app/publishing/incoming-webhooks). Everything runs in your AWS account:
 
 - **Sending:** Reachloom → SES over SMTP.
-- **Delivery notifications:** SES → SNS → a Lambda function → Reachloom.
-- **Replies:** Cloudflare Email Routing → an Email Worker → your inbox and Reachloom.
+- **Replies:** SES receipt rule → S3 → a Lambda function → Reachloom.
+- **Delivery notifications:** SES → SNS → the same function → Reachloom.
 
-Use it when your domain receives mail with Cloudflare Email Routing. Your MX records do not change. It does not set up SES email receiving or S3.
+The MX record of your mail domain must point to SES, so **all mail for that name goes to SES**. Use a subdomain such as `mail.example.com` if your domain already has mailboxes. You get no copy in another inbox. If your domain receives mail with Cloudflare Email Routing and you want to keep that, use [aws-ses-cloudflare](../aws-ses-cloudflare/).
 
 ## Before you start
 
 - Terraform 1.3 or newer.
-- A domain verified in SES, with production access, and SES SMTP credentials.
-- The domain on Cloudflare with Email Routing enabled, and a verified destination address.
-- AWS credentials in your shell, and `CLOUDFLARE_API_TOKEN` with **Zone: Read**, **Email Routing Rules: Edit** and **Workers Scripts: Edit**.
+- The mail domain verified in SES, with production access, and SES SMTP credentials.
+- A [region where SES receives email](https://docs.aws.amazon.com/general/latest/gr/ses.html).
+- AWS credentials in your shell.
+- Check for an active receipt rule set: `aws ses describe-active-receipt-rule-set --region <region>`. If there is one, put its name in `rule_set_name`. **If you leave it empty, the new set replaces it and its rules stop working.**
 
 ## Set up
 
@@ -23,27 +24,24 @@ Use it when your domain receives mail with Cloudflare Email Routing. Your MX rec
    cp terraform.tfvars.example terraform.tfvars
    export TF_VAR_reachloom_secret='whsec_...'
    ```
-3. If `mailbox_address` already has a routing rule, import it first, so Terraform changes it instead of making a second one:
-   ```sh
-   terraform init
-   terraform import cloudflare_email_routing_rule.reachloom '<zone_id>/<rule_id>'
-   ```
-4. Apply:
+3. Apply:
    ```sh
    terraform init
    terraform apply
    ```
+4. If you left `route53_zone_id` empty, add the MX record from the `mx_record` output at your DNS provider.
 5. If you left `configuration_set_name` empty, make the new set the default of your SES identity. Use the address identity instead of the domain if you verified the address too:
    ```sh
    aws sesv2 put-email-identity-configuration-set-attributes \
-     --region <region> --email-identity example.com --configuration-set-name reachloom
+     --region <region> --email-identity mail.example.com --configuration-set-name reachloom
    ```
-6. In Reachloom, choose **Send test email**. It must arrive in Reachloom and in your inbox.
+6. In Reachloom, choose **Send test email**. It must come back to Reachloom.
 
 ## Good to know
 
-- Every email to `mailbox_address` goes to Reachloom, not only replies.
-- Your inbox gets the email first. If Reachloom cannot take it, the Worker tries three times and logs the error.
+- Only mail for `mailbox_address` is received. Mail for other addresses on that domain is refused.
+- Received mail stays in the bucket for `mail_retention_days` (14), then it is deleted.
+- `terraform destroy` fails while the bucket still has mail. Empty the bucket first.
 - `smtp_user_name` matters if other apps send through the same configuration set. A wrong name means no delivery events reach Reachloom.
 - The signing secret is stored in the Terraform state. Keep the state private.
 - `aws-ses-lambda.mjs` is a copy of [the function Reachloom publishes](https://my.reachloom.app/integrations/aws-ses-lambda.mjs).
@@ -52,6 +50,6 @@ Use it when your domain receives mail with Cloudflare Email Routing. Your MX rec
 
 | What you see | Check |
 | --- | --- |
-| Email in your inbox but not in Reachloom | The Worker logs. `401` means a wrong secret |
-| No email at all | Email Routing is enabled and the rule is on. Check the SMTP details too |
+| Nothing in the bucket | The MX record and the active rule set |
+| Mail in the bucket but not in Reachloom | The Lambda log. `401` means a wrong secret |
 | Sent mail never shows as delivered | `smtp_user_name`, the default configuration set and the Lambda log |

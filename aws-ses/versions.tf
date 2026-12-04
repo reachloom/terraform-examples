@@ -10,16 +10,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
-    cloudflare = {
-      source  = "cloudflare/cloudflare"
-      version = "~> 5.0"
-    }
   }
 }
 
-# Credentials come from your environment: AWS_PROFILE (or AWS access keys) and CLOUDFLARE_API_TOKEN.
+# Credentials come from your environment: AWS_PROFILE or AWS access keys.
 provider "aws" {
   region = var.aws_region
 }
-
-provider "cloudflare" {}
